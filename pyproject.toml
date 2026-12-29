@@ -1,0 +1,32 @@
+[project]
+name = "plonk"
+version = "0.1.0"
+description = "Terminal Usenet newsreader with killfiles, scoring that learns what you read, and thread summaries"
+requires-python = ">=3.14"
+readme = "README.md"
+dependencies = [
+    "anthropic>=2.25.0",
+    "textual>=8.2.8",
+]
+
+[project.scripts]
+plonk = "plonk:main"
+
+[build-system]
+requires = ["uv_build>=0.14.0,<0.15.0"]
+build-backend = "uv_build"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 120
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+    "ruff>=0.17.8",
+]
