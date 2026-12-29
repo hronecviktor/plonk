@@ -52,14 +52,16 @@ class NNTPClient:
             start = max(low, after + 1, high - limit + 1)
             if start > high:
                 return high, []
+            # XOVER is the older name, but the one every server knows. Newshosting answers OVER with
+            # "400 Unrecognized command", and 400 otherwise means that the server is closing down.
             try:
-                _, lines = await self._command(f"OVER {start}-{high}", {224}, group=group)
+                _, lines = await self._command(f"XOVER {start}-{high}", {224}, group=group)
             except NNTPError as error:
                 if error.code in (420, 423):  # no articles in that range
                     return high, []
-                if error.code != 500:
+                if error.code not in (400, 500):
                     raise
-                _, lines = await self._command(f"XOVER {start}-{high}", {224}, group=group)
+                _, lines = await self._command(f"OVER {start}-{high}", {224}, group=group)
             return high, lines
 
     async def article(self, message_id: str) -> bytes:

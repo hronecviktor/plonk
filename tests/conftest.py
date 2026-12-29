@@ -34,7 +34,8 @@ class FakeServer:
         self.connections = 0
         self.hang_up_after: str | None = None  # drop the connection once, on this command
         self.password: str | None = None
-        self.has_over = True
+        self.unknown_command = b"500 what?\r\n"
+        self.lacks = ""
         self.port = 0
 
     def post(self, subject, author="Ann Author <ann@example.com>", references=(), body="Hello", number=None):
@@ -76,6 +77,8 @@ class FakeServer:
 
     def _answer(self, command: str) -> bytes:
         name, _, argument = command.partition(" ")
+        if name == self.lacks:
+            return self.unknown_command
         high = max(self.posts, default=0)
         if name == "MODE":
             return b"200 reader\r\n"
@@ -90,8 +93,6 @@ class FakeServer:
                 return b"411 no such group\r\n"
             return f"211 {len(self.posts)} 1 {high} comp.test\r\n".encode()
         if name in ("OVER", "XOVER"):
-            if name == "OVER" and not self.has_over:
-                return b"500 what?\r\n"
             first, last = (int(number) for number in argument.split("-"))
             lines = [
                 "\t".join(
@@ -108,7 +109,7 @@ class FakeServer:
                 return b"430 no such article\r\n"
             body = "\r\n".join("." + line if line.startswith(".") else line for line in post["body"].splitlines())
             return f"220 0 {argument}\r\nSubject: {post['subject']}\r\n\r\n{body}\r\n.\r\n".encode()
-        return b"500 what?\r\n"
+        return self.unknown_command
 
 
 @pytest.fixture

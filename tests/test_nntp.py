@@ -31,11 +31,12 @@ async def test_overview_is_limited_to_the_newest(server):
     assert len(lines) == 3 and lines[-1].startswith(b"10\t")
 
 
-async def test_overview_survives_expired_articles_and_old_servers(server):
-    server.post("Old", number=5)
-    assert await server.client().overview("comp.test", after=0, limit=1) != (5, [])
-    server.has_over = False
-    _, lines = await server.client().overview("comp.test", after=0, limit=1)
+@pytest.mark.parametrize("lacks", ["OVER", "XOVER"])
+@pytest.mark.parametrize("answer", [b"500 what?\r\n", b"400 Unrecognized command\r\n"])
+async def test_overview_works_with_only_one_of_the_two_commands(server, lacks, answer):
+    server.post("One")
+    server.lacks, server.unknown_command = lacks, answer
+    _, lines = await server.client().overview("comp.test", after=0, limit=10)
     assert len(lines) == 1
 
 
@@ -48,7 +49,7 @@ async def test_reconnects_and_selects_the_group_again(server):
     server.post("One")
     client = server.client()
     await client.overview("comp.test", after=0, limit=10)
-    server.hang_up_after = "OVER"
+    server.hang_up_after = "XOVER"
     _, lines = await client.overview("comp.test", after=0, limit=10)
     assert len(lines) == 1
     assert server.connections == 2
