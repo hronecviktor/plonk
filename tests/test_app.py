@@ -1,8 +1,22 @@
+import time
+from datetime import datetime
+from email.utils import formatdate
+
 import pytest
 from textual.widgets import Input, Static
 
 from plonk import store
-from plonk.app import ArticleScreen, GroupsScreen, PlonkApp, SummaryScreen, Table, TextScreen, ThreadsScreen
+from plonk.app import (
+    ACTIVITY_POSTS,
+    ArticleScreen,
+    GroupsScreen,
+    PlonkApp,
+    SummaryScreen,
+    Table,
+    TextScreen,
+    ThreadsScreen,
+    activity,
+)
 from plonk.config import ServerSettings, Settings
 from plonk.summarize import SummaryError
 
@@ -70,17 +84,35 @@ async def open_group(pilot):
     assert isinstance(pilot.app.screen, ThreadsScreen)
 
 
+def test_activity():
+    now = 1_800_000_000
+
+    def dates(*days_ago):
+        return [formatdate(now - days * 86400) for days in days_ago]
+
+    assert activity(dates(40, 29, 1), now) == ("2", now - 86400)
+    assert activity([*dates(5), "nonsense", *dates(-400)], now) == ("1", now - 5 * 86400)
+    assert activity([], now) == ("0", 0)
+    assert activity(dates(*[1] * ACTIVITY_POSTS), now)[0] == f"{ACTIVITY_POSTS}+"
+    assert activity(dates(31, *[1] * (ACTIVITY_POSTS - 1)), now)[0] == str(ACTIVITY_POSTS - 1)
+
+
 async def test_find_and_subscribe_to_a_group(app, server):
-    server.post("Hello")
+    server.post("Old", date=formatdate(time.time() - 90 * 86400))
+    server.post("Hello", date=formatdate(time.time() - 86400))
     async with app.run_test(size=(140, 40)) as pilot:
         await settle(pilot)
         await press(pilot, "a")
         app.screen.query_one(Input).value = "test"
         await press(pilot, "enter")
         assert "LIST ACTIVE *test*" in server.commands
+        yesterday = datetime.fromtimestamp(time.time() - 86400).strftime("%d %b %Y")
+        [[name, articles, recent, last]] = rows(app)
+        assert (name, articles, recent, last) == ("comp.test", "2", "1", yesterday)
         await press(pilot, "enter")
         assert isinstance(app.screen, GroupsScreen)
-        assert rows(app) == [["1", "comp.test"]]
+        assert rows(app) == [["2", "comp.test"]]
+        assert server.connections == 1
 
 
 async def test_read_a_thread(app, server, clock):

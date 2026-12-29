@@ -74,7 +74,8 @@ def _header(data: bytes) -> str:
     return " ".join(clean(decoded).split())
 
 
-def _date(text: str) -> int:
+def parse_date(text: str) -> int:
+    """A Date header as a timestamp, or 0 if it makes no sense."""
     try:
         date = email.utils.parsedate_to_datetime(text)
         return int((date if date.tzinfo else date.replace(tzinfo=UTC)).timestamp())
@@ -92,7 +93,7 @@ def parse_overview(line: bytes) -> tuple[int, Article] | None:
         message_id=clean(_decode(fields[4])).strip(),
         subject=_header(fields[1]),
         author=_header(fields[2]),
-        date=_date(_decode(fields[3])),
+        date=parse_date(_decode(fields[3])),
         references=tuple(re.findall(r"<[^<>\s]+>", _decode(fields[5]))),
         lines=int(fields[7]) if fields[7].isdigit() else 0,
         xref=next((clean(field[5:]).strip() for field in extra if field.lower().startswith("xref:")), ""),

@@ -40,6 +40,22 @@ async def test_overview_works_with_only_one_of_the_two_commands(server, lacks, a
     assert len(lines) == 1
 
 
+@pytest.mark.parametrize("answer", [b"500 what?\r\n", b"400 Unrecognized command\r\n"])
+async def test_recent_dates_with_and_without_xhdr(server, answer):
+    for day in (1, 2, 3):
+        server.post("Post", date=f"0{day} Dec 2026 10:00:00 +0000")
+    expected = ["02 Dec 2026 10:00:00 +0000", "03 Dec 2026 10:00:00 +0000"]
+    assert await server.client().recent_dates("comp.test", 2) == expected
+    server.lacks, server.unknown_command = "XHDR", answer
+    client = server.client()
+    server.commands.clear()
+    for _ in range(2):
+        assert await client.recent_dates("comp.test", 2) == expected
+    assert len([command for command in server.commands if command.startswith("XHDR")]) <= 2
+    server.posts.clear()
+    assert await client.recent_dates("comp.test", 2) == []
+
+
 async def test_article_undoes_dot_stuffing(server):
     message_id = server.post("Dots", body=".hidden\n..\nend")
     assert (await server.client().article(message_id)).endswith(b".hidden\r\n..\r\nend")

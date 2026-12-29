@@ -16,7 +16,7 @@ from textual.screen import ModalScreen, Screen
 from textual.widgets import DataTable, Footer, Header, Input, Static
 
 from . import killfile, learn, store
-from .articles import Article, body_text, clean, parse_overview, thread_order
+from .articles import Article, body_text, clean, parse_date, parse_overview, thread_order
 from .config import Settings
 from .nntp import NNTPClient, NNTPError
 from .scoring import Score, score
@@ -26,6 +26,9 @@ NETWORK_ERRORS = (NNTPError, OSError, EOFError)
 # Leaving a post sooner than this counts as skipping it, not reading it.
 GLANCE_SECONDS = 3
 MAX_GROUP_RESULTS = 500
+# How many of a group's latest posts are checked to see how active it is.
+ACTIVITY_POSTS = 500
+DAY = 24 * 60 * 60
 
 
 @dataclass(frozen=True)
@@ -56,8 +59,8 @@ class Thread:
         return max(article.date for article in self.articles)
 
 
-def number_text(value: int | str, style: str) -> Text:
-    return Text(f"{value:>6}", style=style)
+def number_text(value: int | str, style: str, width: int = 6) -> Text:
+    return Text(f"{value:>{width}}", style=style)
 
 
 def points_text(points: int) -> Text:
@@ -70,6 +73,14 @@ def date_text(date: int) -> Text:
         return Text("")
     when = datetime.fromtimestamp(date)
     return Text(when.strftime("%d %b %H:%M" if when.year == datetime.now().year else "%d %b %Y"), style="dim")
+
+
+def activity(dates: list[str], now: float) -> tuple[str, int]:
+    """Posts in the last 30 days, and the date of the last one. Dates in the future are forged or wrong."""
+    known = [date for date in map(parse_date, dates) if 0 < date <= now + DAY]
+    recent = sum(date > now - 30 * DAY for date in known)
+    more = "+" if recent and recent == len(known) and len(dates) >= ACTIVITY_POSTS else ""
+    return f"{recent}{more}", max(known, default=0)
 
 
 def body_as_text(body: str) -> Text:
@@ -120,7 +131,9 @@ class SubscribeScreen(ModalScreen[str | None]):
             yield Footer()
 
     def on_mount(self) -> None:
-        self.query_one(Table).add_columns("Group", "Articles")
+        table = self.query_one(Table)
+        for label in ("Group", "Articles", "Last 30 days", "Last post"):
+            table.add_column(label, key=label)
 
     @on(Input.Submitted)
     @work(exclusive=True)
@@ -140,13 +153,42 @@ class SubscribeScreen(ModalScreen[str | None]):
             table.loading = False
         table.clear()
         for group in groups[:MAX_GROUP_RESULTS]:
-            table.add_row(Text(clean(group.name)), str(max(group.high - group.low + 1, 0)), key=group.name)
+            articles = max(group.high - group.low + 1, 0)
+            table.add_row(
+                Text(clean(group.name)),
+                number_text(articles, "", len("Articles")),
+                number_text("…", "dim", len("Last 30 days")),
+                "",
+                key=group.name,
+            )
         if len(groups) > MAX_GROUP_RESULTS:
             self.notify(f"Showing {MAX_GROUP_RESULTS} of {len(groups)} groups. Narrow the search to see the rest.")
         elif not groups:
             self.notify("No groups match")
         if groups:
             table.focus()
+            await self.show_activity([group.name for group in groups[:MAX_GROUP_RESULTS]])
+
+    async def show_activity(self, groups: list[str]) -> None:
+        """Fill in how active the groups are, starting with those around the cursor."""
+        table = self.query_one(Table)
+        pending = dict(enumerate(groups))
+        while pending:
+            group = pending.pop(min(pending, key=lambda row: abs(row - table.cursor_row)))
+            # Shielded, because cancelling a request halfway costs the connection, and with it a new login.
+            request = asyncio.ensure_future(self.app.client.recent_dates(group, ACTIVITY_POSTS))
+            try:
+                recent, last = activity(await asyncio.shield(request), time.time())
+            except NNTPError:
+                recent, last = "?", 0
+            except NETWORK_ERRORS as error:
+                self.app.complain(error)
+                return
+            table.update_cell(
+                group, "Last 30 days", number_text(recent, "bold" if recent != "0" else "dim", len("Last 30 days"))
+            )
+            day = datetime.fromtimestamp(last).strftime("%d %b %Y") if last else ""
+            table.update_cell(group, "Last post", Text(day, style="dim"), update_width=True)
 
     @on(DataTable.RowSelected)
     def pick(self, event: DataTable.RowSelected) -> None:

@@ -38,7 +38,7 @@ class FakeServer:
         self.lacks = ""
         self.port = 0
 
-    def post(self, subject, author="Ann Author <ann@example.com>", references=(), body="Hello", number=None):
+    def post(self, subject, author="Ann Author <ann@example.com>", references=(), body="Hello", number=None, date=None):
         number = number or len(self.posts) + 1
         message_id = f"<{number}@example.com>"
         self.posts[number] = {
@@ -47,7 +47,7 @@ class FakeServer:
             "id": message_id,
             "refs": " ".join(references),
             "body": body,
-            "date": f"Tue, 01 Dec 2026 10:{number % 60:02d}:00 +0000",
+            "date": date or f"Tue, 01 Dec 2026 10:{number % 60:02d}:00 +0000",
         }
         return message_id
 
@@ -103,6 +103,10 @@ class FakeServer:
                 if first <= number <= last
             ]
             return "\r\n".join(["224 overview", *lines, ".", ""]).encode() if lines else b"423 none\r\n"
+        if name == "XHDR":
+            first, last = (int(number) for number in argument.removeprefix("Date ").split("-"))
+            lines = [f"{number} {p['date']}" for number, p in self.posts.items() if first <= number <= last]
+            return "\r\n".join(["221 dates", *lines, ".", ""]).encode()
         if name == "ARTICLE":
             post = next((p for p in self.posts.values() if p["id"] == argument), None)
             if not post:

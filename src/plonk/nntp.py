@@ -9,6 +9,7 @@ from .config import ServerSettings
 TIMEOUT = 60
 # Overview lines carry every message ID of a long thread, so the 64 KiB default can be too short.
 LINE_LIMIT = 4 * 1024 * 1024
+NO_ARTICLES = (420, 423)  # in the range that was asked for
 
 
 class NNTPError(Exception):
@@ -32,6 +33,7 @@ class NNTPClient:
         self._reader: asyncio.StreamReader | None = None
         self._writer: asyncio.StreamWriter | None = None
         self._lock = asyncio.Lock()
+        self._has_xhdr = True
 
     async def list_groups(self, pattern: str) -> list[GroupInfo]:
         """Groups matching a wildmat pattern such as comp.lang.*"""
@@ -52,17 +54,39 @@ class NNTPClient:
             start = max(low, after + 1, high - limit + 1)
             if start > high:
                 return high, []
-            # XOVER is the older name, but the one every server knows. Newshosting answers OVER with
-            # "400 Unrecognized command", and 400 otherwise means that the server is closing down.
-            try:
-                _, lines = await self._command(f"XOVER {start}-{high}", {224}, group=group)
-            except NNTPError as error:
-                if error.code in (420, 423):  # no articles in that range
-                    return high, []
-                if error.code not in (400, 500):
-                    raise
-                _, lines = await self._command(f"OVER {start}-{high}", {224}, group=group)
-            return high, lines
+            return high, await self._overview_lines(group, start, high)
+
+    async def recent_dates(self, group: str, limit: int) -> list[str]:
+        """The Date headers of the group's last `limit` articles."""
+        async with self._lock:
+            status, _ = await self._command(f"GROUP {group}", set())
+            _, low, high = (int(number) for number in status.split()[:3])
+            start = max(low, high - limit + 1)
+            if start > high:
+                return []
+            if self._has_xhdr:
+                try:
+                    _, lines = await self._command(f"XHDR Date {start}-{high}", {221}, group=group)
+                    return [line.decode("utf-8", "replace").partition(" ")[2] for line in lines]
+                except NNTPError as error:
+                    if error.code in NO_ARTICLES:
+                        return []
+                    self._has_xhdr = False
+            overview = await self._overview_lines(group, start, high)
+            return [line.split(b"\t")[3].decode("utf-8", "replace") for line in overview if line.count(b"\t") >= 3]
+
+    async def _overview_lines(self, group: str, start: int, high: int) -> list[bytes]:
+        # XOVER is the older name, but the one every server knows. Newshosting answers OVER with
+        # "400 Unrecognized command", and 400 otherwise means that the server is closing down.
+        try:
+            _, lines = await self._command(f"XOVER {start}-{high}", {224}, group=group)
+        except NNTPError as error:
+            if error.code in NO_ARTICLES:
+                return []
+            if error.code not in (400, 500):
+                raise
+            _, lines = await self._command(f"OVER {start}-{high}", {224}, group=group)
+        return lines
 
     async def article(self, message_id: str) -> bytes:
         async with self._lock:

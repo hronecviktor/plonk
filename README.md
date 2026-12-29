@@ -25,7 +25,7 @@ Then, in a clone of this repo:
 uv run plonk
 ```
 
-Press `a` to find a group. For real Usenet groups, use a server such as `news.eternal-september.org` with a free account. Only turn `tls` off for a server you don't log in to: the password would travel in plain text.
+Press `a` to find a group. The results show how many posts each group got in the last 30 days and when the last one was, so you can skip the dead ones. For real Usenet groups, use a server such as `news.eternal-september.org` with a free account. Only turn `tls` off for a server you don't log in to: the password would travel in plain text.
 
 ## Keys
 
